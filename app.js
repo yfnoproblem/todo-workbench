@@ -50,6 +50,10 @@ const reviewChartMetricSwitch = document.querySelector("#reviewChartMetricSwitch
 const reviewRhythmBody = document.querySelector("#reviewRhythmBody");
 const reviewModuleMetricSwitch = document.querySelector("#reviewModuleMetricSwitch");
 const reviewModuleBody = document.querySelector("#reviewModuleBody");
+const reviewMetricBasisBadge = document.querySelector("#reviewMetricBasisBadge");
+const reviewTopTasksTitle = document.querySelector("#reviewTopTasksTitle");
+const reviewTopTasksSub = document.querySelector("#reviewTopTasksSub");
+const reviewTopTasksBody = document.querySelector("#reviewTopTasksBody");
 const reviewFollowupCount = document.querySelector("#reviewFollowupCount");
 const reviewFollowupList = document.querySelector("#reviewFollowupList");
 const archivedProjectList = document.querySelector("#archivedProjectList");
@@ -238,6 +242,8 @@ let reviewAnchorDate = toDateKey(new Date());
 let reviewSelectedModule = null;
 let reviewChartMetric = "auto";
 let reviewModuleMetric = "auto";
+let reviewFollowupExpanded = false;
+let reviewManualLogTodoId = null;
 
 function switchTab(tabName) {
   document.body.dataset.activeTab = tabName;
@@ -404,7 +410,7 @@ function normalizeFocusSessions(sessions) {
         endedAt,
         date: dateStr,
         durationSeconds,
-        mode: entry.mode === "pomodoro" ? "pomodoro" : "stopwatch",
+        mode: entry.mode === "pomodoro" ? "pomodoro" : entry.mode === "manual" ? "manual" : "stopwatch",
         targetSeconds: Math.max(0, Math.round(Number(entry.targetSeconds) || 0)),
       };
     })
@@ -4162,6 +4168,92 @@ function getReviewPeriodBounds(mode = reviewPeriodMode, anchorKey = reviewAnchor
   };
 }
 
+const MODULE_COLOR_MAP = {
+  "活动创建与报名": { night: "#a78bfa", day: "#6d4aff" },
+  "补位与出席": { night: "#60a5fa", day: "#2563eb" },
+  "物料与打印": { night: "#f5b963", day: "#d97706" },
+  "酒吧与场地": { night: "#f472b6", day: "#db2777" },
+  "客服与反馈": { night: "#34d399", day: "#059669" },
+  "财务与结款": { night: "#e5c95c", day: "#ca8a04" },
+  "技术需求": { night: "#38bdf8", day: "#0284c7" },
+  "人员分工": { night: "#fb923c", day: "#ea580c" },
+  "市场/小红书": { night: "#fb7185", day: "#e11d48" },
+  "复盘与优化": { night: "#a3e635", day: "#65a30d" },
+};
+const MODULE_FALLBACK_COLORS = [
+  { night: "#818cf8", day: "#4f46e5" },
+  { night: "#2dd4bf", day: "#0d9488" },
+  { night: "#c084fc", day: "#9333ea" },
+  { night: "#facc15", day: "#b45309" },
+];
+
+function getModuleColor(moduleName) {
+  const isDay = document.documentElement.getAttribute("data-theme") === "day";
+  const key = String(moduleName || "其他");
+  const mapped = MODULE_COLOR_MAP[key];
+  if (mapped) return isDay ? mapped.day : mapped.night;
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
+  }
+  const picked = MODULE_FALLBACK_COLORS[Math.abs(hash) % MODULE_FALLBACK_COLORS.length];
+  return isDay ? picked.day : picked.night;
+}
+
+function addManualFocusTime(todoId, minutes) {
+  const todo = todos.find((item) => item.id === todoId);
+  const clampedMins = Math.min(720, Math.max(1, Math.round(Number(minutes) || 0)));
+  if (!todo || !clampedMins) return false;
+  const durationSeconds = clampedMins * 60;
+  const todayKey = toDateKey(new Date());
+  const sessionDate = todo.date && todo.date <= todayKey ? todo.date : todayKey;
+  let endedDate = new Date();
+  if (sessionDate !== todayKey) {
+    const d = parseLocalDateKey(sessionDate);
+    d.setHours(18, 0, 0, 0);
+    endedDate = d;
+  }
+  const startedDate = new Date(endedDate.getTime() - durationSeconds * 1000);
+  const nowIso = new Date().toISOString();
+  if (!Array.isArray(todo.focusSessions)) {
+    todo.focusSessions = [];
+  }
+  todo.focusSessions.push({
+    id: uid(),
+    startedAt: startedDate.toISOString(),
+    endedAt: endedDate.toISOString(),
+    date: sessionDate,
+    durationSeconds,
+    mode: "manual",
+    targetSeconds: 0,
+  });
+  const sessionsTotal = todo.focusSessions.reduce((sum, item) => sum + (Number(item.durationSeconds) || 0), 0);
+  todo.focusSeconds = Math.max((Number(todo.focusSeconds) || 0) + durationSeconds, sessionsTotal);
+  todo.updatedAt = nowIso;
+  reviewManualLogTodoId = null;
+  saveTodos();
+  renderTodos();
+  showToast(`已为「${todo.title.slice(0, 14)}${todo.title.length > 14 ? "…" : ""}」补录 ${formatFocusDuration(durationSeconds)}。`);
+  return true;
+}
+
+function makeManualLogInlineHtml(todoId) {
+  if (reviewManualLogTodoId !== todoId) return "";
+  return `
+    <div class="review-log-inline" data-manual-log-box="${escapeHtml(todoId)}">
+      <span>补录耗时：</span>
+      <button class="small-button" type="button" data-review-log-mins="15" data-id="${escapeHtml(todoId)}">+15m</button>
+      <button class="small-button" type="button" data-review-log-mins="30" data-id="${escapeHtml(todoId)}">+30m</button>
+      <button class="small-button" type="button" data-review-log-mins="45" data-id="${escapeHtml(todoId)}">+45m</button>
+      <button class="small-button" type="button" data-review-log-mins="60" data-id="${escapeHtml(todoId)}">+1h</button>
+      <input type="number" min="1" max="720" step="5" value="25" data-manual-log-input="${escapeHtml(todoId)}" aria-label="自定义补录分钟数" />
+      <span>分钟</span>
+      <button class="small-button" type="button" data-review-log-submit="${escapeHtml(todoId)}">记录</button>
+      <button class="text-button" type="button" data-review-log-cancel>取消</button>
+    </div>
+  `;
+}
+
 function collectReviewPeriodStats(bounds, { includeActiveFocus = true } = {}) {
   const todayKey = toDateKey(new Date());
   const inRange = (dateKey) => Boolean(dateKey && dateKey >= bounds.start && dateKey <= bounds.end);
@@ -4180,6 +4272,8 @@ function collectReviewPeriodStats(bounds, { includeActiveFocus = true } = {}) {
       plannedCount: 0,
       doneCount: 0,
       focusSeconds: 0,
+      moduleFocus: new Map(),
+      moduleTasks: new Map(),
       isToday: dateKey === todayKey,
     });
   }
@@ -4200,12 +4294,14 @@ function collectReviewPeriodStats(bounds, { includeActiveFocus = true } = {}) {
   };
 
   for (const todo of plannedTodos) {
+    const modKey = todo.module || "其他";
     const dayEntry = dayMap.get(todo.date);
     if (dayEntry) {
       dayEntry.plannedCount += 1;
       if (isTodoFinished(todo)) dayEntry.doneCount += 1;
+      dayEntry.moduleTasks.set(modKey, (dayEntry.moduleTasks.get(modKey) || 0) + 1);
     }
-    const modEntry = ensureModule(todo.module);
+    const modEntry = ensureModule(modKey);
     modEntry.totalTasks += 1;
     if (isTodoFinished(todo)) modEntry.doneTasks += 1;
   }
@@ -4218,6 +4314,7 @@ function collectReviewPeriodStats(bounds, { includeActiveFocus = true } = {}) {
   const timelineSessions = [];
 
   for (const todo of todos) {
+    const modKey = todo.module || "其他";
     const sessions = Array.isArray(todo.focusSessions) ? todo.focusSessions : [];
     if (sessions.length) {
       for (const session of sessions) {
@@ -4230,14 +4327,17 @@ function collectReviewPeriodStats(bounds, { includeActiveFocus = true } = {}) {
         periodTodoIdSet.add(todo.id);
         todoFocusInPeriod.set(todo.id, (todoFocusInPeriod.get(todo.id) || 0) + sec);
         const dayEntry = dayMap.get(session.date);
-        if (dayEntry) dayEntry.focusSeconds += sec;
-        const modEntry = ensureModule(todo.module);
+        if (dayEntry) {
+          dayEntry.focusSeconds += sec;
+          dayEntry.moduleFocus.set(modKey, (dayEntry.moduleFocus.get(modKey) || 0) + sec);
+        }
+        const modEntry = ensureModule(modKey);
         modEntry.focusSeconds += sec;
         modEntry.sessionCount += 1;
         timelineSessions.push({
           todoId: todo.id,
           title: todo.title,
-          module: todo.module,
+          module: modKey,
           startedAt: session.startedAt,
           endedAt: session.endedAt,
           date: session.date,
@@ -4254,8 +4354,11 @@ function collectReviewPeriodStats(bounds, { includeActiveFocus = true } = {}) {
       periodTodoIdSet.add(todo.id);
       todoFocusInPeriod.set(todo.id, (todoFocusInPeriod.get(todo.id) || 0) + sec);
       const dayEntry = dayMap.get(todo.date);
-      if (dayEntry) dayEntry.focusSeconds += sec;
-      const modEntry = ensureModule(todo.module);
+      if (dayEntry) {
+        dayEntry.focusSeconds += sec;
+        dayEntry.moduleFocus.set(modKey, (dayEntry.moduleFocus.get(modKey) || 0) + sec);
+      }
+      const modEntry = ensureModule(modKey);
       modEntry.focusSeconds += sec;
       modEntry.sessionCount += 1;
     }
@@ -4265,20 +4368,24 @@ function collectReviewPeriodStats(bounds, { includeActiveFocus = true } = {}) {
     const activeTodo = todos.find((t) => t.id === focusTimer.todoId);
     const liveSec = getActiveFocusElapsedSeconds();
     if (activeTodo && liveSec > 0) {
+      const modKey = activeTodo.module || "其他";
       totalFocusSeconds += liveSec;
       sessionCount += 1;
       focusedTodoIds.add(activeTodo.id);
       periodTodoIdSet.add(activeTodo.id);
       todoFocusInPeriod.set(activeTodo.id, (todoFocusInPeriod.get(activeTodo.id) || 0) + liveSec);
       const dayEntry = dayMap.get(todayKey);
-      if (dayEntry) dayEntry.focusSeconds += liveSec;
-      const modEntry = ensureModule(activeTodo.module);
+      if (dayEntry) {
+        dayEntry.focusSeconds += liveSec;
+        dayEntry.moduleFocus.set(modKey, (dayEntry.moduleFocus.get(modKey) || 0) + liveSec);
+      }
+      const modEntry = ensureModule(modKey);
       modEntry.focusSeconds += liveSec;
       modEntry.sessionCount += 1;
       timelineSessions.push({
         todoId: activeTodo.id,
         title: activeTodo.title,
-        module: activeTodo.module,
+        module: modKey,
         startedAt: focusTimer.startedAt,
         endedAt: new Date().toISOString(),
         date: todayKey,
@@ -4488,7 +4595,108 @@ function renderReviewInsights() {
     `;
   }
 
-  // 3. Left visual pane (Week bar chart vs Day timeline/ranking)
+  // 3. Left visual pane: Where My Time Went (100% Ribbon + SVG Donut + Colored Legend)
+  if (reviewModuleMetricSwitch) {
+    reviewModuleMetricSwitch.querySelectorAll("[data-review-module-metric]").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.reviewModuleMetric === reviewModuleMetric);
+    });
+  }
+  if (reviewMetricBasisBadge) {
+    reviewMetricBasisBadge.textContent = effectiveModMetric === "focus"
+      ? "按真实专注时长"
+      : (stats.totalFocusSeconds > 0 ? "按任务数构成" : "按任务构成 · 计时或补录后自动切为时长");
+  }
+
+  const modItems = rankedMods.filter((m) => (effectiveModMetric === "focus" ? m.focusSeconds > 0 : m.totalTasks > 0));
+  if (!modItems.length) {
+    reviewModuleBody.innerHTML = `<div class="review-empty-mini">${effectiveModMetric === "focus" ? "当前周期还没有专注计时记录，可在下方点「▶ 专注」或「+ 记耗时」开始沉淀。" : "当前周期暂无业务板块投入记录。"}</div>`;
+  } else {
+    const totalVal = modItems.reduce((sum, item) => sum + (effectiveModMetric === "focus" ? item.focusSeconds : item.totalTasks), 0);
+    const radius = 64;
+    const circumference = 2 * Math.PI * radius;
+    let cumulativeFraction = 0;
+
+    const ribbonHtml = modItems.map((mod) => {
+      const value = effectiveModMetric === "focus" ? mod.focusSeconds : mod.totalTasks;
+      const pct = totalVal > 0 ? (value / totalVal) * 100 : 0;
+      const color = getModuleColor(mod.module);
+      const isDimmed = Boolean(reviewSelectedModule && reviewSelectedModule !== mod.module);
+      const tipText = effectiveModMetric === "focus"
+        ? `${mod.module}：${formatFocusDuration(mod.focusSeconds)}（${Math.round(pct)}%）`
+        : `${mod.module}：${mod.totalTasks} 项（${Math.round(pct)}%）`;
+      return `<button class="review-ribbon-seg${isDimmed ? " is-dimmed" : ""}" type="button" style="flex:${Math.max(value, 0.01)} 0 0;background:${color}" data-review-module-filter="${escapeHtml(mod.module)}" title="${escapeHtml(tipText)}" aria-label="${escapeHtml(tipText)}"></button>`;
+    }).join("");
+
+    const arcsHtml = modItems.map((mod) => {
+      const value = effectiveModMetric === "focus" ? mod.focusSeconds : mod.totalTasks;
+      const fraction = totalVal > 0 ? value / totalVal : 0;
+      const segLen = Math.max(2, fraction * circumference - (modItems.length > 1 ? 2 : 0));
+      const dashOffset = -(cumulativeFraction * circumference);
+      cumulativeFraction += fraction;
+      const color = getModuleColor(mod.module);
+      const selected = reviewSelectedModule === mod.module;
+      const isDimmed = Boolean(reviewSelectedModule && !selected);
+      const pctInt = Math.round(fraction * 100);
+      const tipText = effectiveModMetric === "focus"
+        ? `${mod.module}：${formatFocusDuration(mod.focusSeconds)}（${pctInt}%）`
+        : `${mod.module}：${mod.totalTasks} 项（${pctInt}%）`;
+      return `<circle class="review-donut-arc${selected ? " is-selected" : ""}${isDimmed ? " is-dimmed" : ""}" cx="84" cy="84" r="${radius}" stroke="${color}" stroke-dasharray="${segLen.toFixed(2)} ${circumference.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}" data-review-module-filter="${escapeHtml(mod.module)}"><title>${escapeHtml(tipText)}</title></circle>`;
+    }).join("");
+
+    const centerTotalText = effectiveModMetric === "focus"
+      ? formatFocusDuration(stats.totalFocusSeconds)
+      : `${stats.plannedTodos.length} 项`;
+    const centerCaptionText = effectiveModMetric === "focus"
+      ? `${modItems.length} 个板块`
+      : `已完成 ${stats.doneTodos.length} 项`;
+
+    const rowsHtml = modItems.map((mod) => {
+      const value = effectiveModMetric === "focus" ? mod.focusSeconds : mod.totalTasks;
+      const pctOfTotal = totalVal > 0 ? Math.round((value / totalVal) * 100) : 0;
+      const color = getModuleColor(mod.module);
+      const selected = reviewSelectedModule === mod.module;
+      const mainStat = effectiveModMetric === "focus"
+        ? formatFocusDuration(mod.focusSeconds)
+        : `${mod.totalTasks} 项`;
+      return `
+        <button class="review-module-row${selected ? " is-selected" : ""}" type="button" data-review-module-filter="${escapeHtml(mod.module)}" title="点击筛选「${escapeHtml(mod.module)}」任务">
+          <div class="review-module-row-head">
+            <span class="review-module-name">
+              <span class="review-module-dot" style="background:${color}" aria-hidden="true"></span>
+              <span>${escapeHtml(mod.module)}</span>
+              <span class="review-module-done">${mod.doneTasks}/${mod.totalTasks}</span>
+            </span>
+            <span class="review-module-stat">${escapeHtml(mainStat)}<strong class="review-module-pct">${pctOfTotal}%</strong></span>
+          </div>
+          <div class="review-module-track" aria-hidden="true">
+            <div class="review-module-fill" style="width:${Math.max(4, pctOfTotal)}%;background:${color}"></div>
+          </div>
+        </button>
+      `;
+    }).join("");
+
+    reviewModuleBody.innerHTML = `
+      <div class="review-ribbon-wrap">
+        <div class="review-stacked-ribbon" role="group" aria-label="时间占比彩带">${ribbonHtml}</div>
+      </div>
+      <div class="review-donut-layout">
+        <div class="review-donut-stage">
+          <svg class="review-donut-svg" viewBox="0 0 168 168" role="img" aria-label="业务板块时间构成环形图">
+            <circle class="review-donut-track" cx="84" cy="84" r="${radius}"></circle>
+            ${arcsHtml}
+          </svg>
+          <div class="review-donut-center">
+            <span class="review-donut-total">${escapeHtml(centerTotalText)}</span>
+            <span class="review-donut-caption">${escapeHtml(centerCaptionText)}</span>
+          </div>
+        </div>
+        <div class="review-module-list">${rowsHtml}</div>
+      </div>
+      <p class="review-module-hint">点击任意色块、环形扇区或板块行，即可联动筛选整页任务（再次点击取消）。</p>
+    `;
+  }
+
+  // 4. Right visual pane: 7-Day Stacked Module Bars (Week) OR 08:00-24:00 Time-Block Strip + Timeline (Day)
   if (reviewChartMetricSwitch) {
     reviewChartMetricSwitch.classList.toggle("is-hidden", bounds.mode === "day");
     reviewChartMetricSwitch.querySelectorAll("[data-review-chart-metric]").forEach((btn) => {
@@ -4500,25 +4708,37 @@ function renderReviewInsights() {
     const useFocusBars = reviewChartMetric === "focus"
       || (reviewChartMetric === "auto" && stats.totalFocusSeconds > 0);
     if (reviewRhythmTitle) {
-      reviewRhythmTitle.textContent = useFocusBars ? "每日专注时长节奏（点击看当日）" : "每日任务完成节奏（点击看当日）";
+      reviewRhythmTitle.textContent = useFocusBars ? "每日时间构成（点击看当日）" : "每日板块任务构成（点击看当日）";
     }
 
     const maxMetric = Math.max(
       1,
-      ...stats.days.map((d) => (useFocusBars ? d.focusSeconds : Math.max(d.plannedCount, d.doneCount)))
+      ...stats.days.map((d) => (useFocusBars ? d.focusSeconds : d.plannedCount))
     );
     const peakVal = Math.max(
       0,
-      ...stats.days.map((d) => (useFocusBars ? d.focusSeconds : d.doneCount))
+      ...stats.days.map((d) => (useFocusBars ? d.focusSeconds : d.plannedCount))
     );
 
     const colsHtml = stats.days.map((day) => {
-      const actualVal = useFocusBars ? day.focusSeconds : day.doneCount;
-      const isPeak = peakVal > 0 && actualVal === peakVal;
-      const actualPct = actualVal > 0 ? Math.max(10, Math.round((actualVal / maxMetric) * 100)) : 4;
-      const planPct = !useFocusBars && day.plannedCount > 0
-        ? Math.max(10, Math.round((day.plannedCount / maxMetric) * 100))
-        : 0;
+      const totalDayVal = useFocusBars ? day.focusSeconds : day.plannedCount;
+      const isPeak = peakVal > 0 && totalDayVal === peakVal;
+      const barPct = totalDayVal > 0 ? Math.max(12, Math.round((totalDayVal / maxMetric) * 100)) : 0;
+      const segMap = useFocusBars ? day.moduleFocus : day.moduleTasks;
+      const segEntries = [...segMap.entries()]
+        .filter(([, val]) => val > 0)
+        .sort((a, b) => b[1] - a[1]);
+
+      const segmentsHtml = segEntries.map(([modName, val]) => {
+        const segShare = totalDayVal > 0 ? (val / totalDayVal) * 100 : 0;
+        const color = getModuleColor(modName);
+        const isDimmed = Boolean(reviewSelectedModule && reviewSelectedModule !== modName);
+        const segTip = useFocusBars
+          ? `${day.weekday} · ${modName}：${formatFocusDuration(val)}`
+          : `${day.weekday} · ${modName}：${val} 项`;
+        return `<span class="review-day-stack-seg${isDimmed ? " is-dimmed" : ""}" style="flex:${Math.max(segShare, 4)} 0 0;background:${color}" title="${escapeHtml(segTip)}"></span>`;
+      }).join("");
+
       const topText = useFocusBars
         ? (day.focusSeconds > 0 ? formatFocusDuration(day.focusSeconds, { compact: true }) : "—")
         : (day.plannedCount > 0 ? `${day.doneCount}/${day.plannedCount}` : "—");
@@ -4530,8 +4750,7 @@ function renderReviewInsights() {
         <button class="review-day-col${day.isToday ? " is-today" : ""}${isPeak ? " is-peak" : ""}" type="button" data-review-jump-day="${day.dateKey}" title="点击查看 ${day.dateKey} 当日回顾">
           <span class="review-day-top-metric">${isPeak ? "✦ " : ""}${escapeHtml(topText)}</span>
           <div class="review-day-bar-stage" aria-hidden="true">
-            ${!useFocusBars && planPct > 0 ? `<div class="review-day-bar-plan" style="height:${planPct}%"></div>` : ""}
-            <div class="review-day-bar-actual${actualVal === 0 ? " is-empty" : ""}" style="height:${actualPct}%"></div>
+            <div class="review-day-stack-bar${totalDayVal === 0 ? " is-empty" : ""}" style="height:${barPct}%">${segmentsHtml}</div>
           </div>
           <div class="review-day-labels">
             <span class="review-day-weekday">${day.weekday}</span>
@@ -4545,47 +4764,76 @@ function renderReviewInsights() {
     reviewRhythmBody.innerHTML = `
       <div class="review-week-chart">${colsHtml}</div>
       <div class="review-chart-legend">
-        <div class="review-legend-items">
-          <span><i class="review-legend-swatch is-actual"></i>${useFocusBars ? "专注时长" : "已完成任务"}</span>
-          ${!useFocusBars ? `<span><i class="review-legend-swatch is-plan"></i>当日排期总量</span>` : ""}
-        </div>
-        <span>点击任意一天柱体进入日回顾</span>
+        <span>每根柱体颜色与左侧「业务板块」一一对应</span>
+        <span>点击任意一天进入当日时间轴</span>
       </div>
     `;
   } else {
     if (reviewRhythmTitle) {
-      reviewRhythmTitle.textContent = stats.timelineSessions.length ? "当日专注时间轴" : "当日任务执行概览";
+      reviewRhythmTitle.textContent = stats.timelineSessions.length ? "当日时间块分布与时间轴" : "当日任务执行概览";
     }
     if (stats.timelineSessions.length) {
+      const startHour = 8;
+      const endHour = 24;
+      const spanMinutes = (endHour - startHour) * 60;
+      const blocksHtml = stats.timelineSessions.map((session) => {
+        const sDate = new Date(session.startedAt);
+        const eDate = new Date(session.endedAt);
+        const sMins = (sDate.getHours() * 60 + sDate.getMinutes()) - startHour * 60;
+        const eMins = (eDate.getHours() * 60 + eDate.getMinutes()) - startHour * 60;
+        const clampedStart = Math.max(0, Math.min(spanMinutes - 10, sMins));
+        const clampedEnd = Math.max(clampedStart + Math.max(8, Math.round(session.durationSeconds / 60)), Math.min(spanMinutes, eMins));
+        const leftPct = (clampedStart / spanMinutes) * 100;
+        const widthPct = Math.max(1.6, ((clampedEnd - clampedStart) / spanMinutes) * 100);
+        const color = getModuleColor(session.module);
+        const tip = `${formatTimeHHMM(session.startedAt)}–${session.isLive ? "进行中" : formatTimeHHMM(session.endedAt)} · ${session.title}（${session.module}，${formatFocusDuration(session.durationSeconds)}）`;
+        return `<span class="review-day-strip-block" style="left:${leftPct.toFixed(2)}%;width:${Math.min(100 - leftPct, widthPct).toFixed(2)}%;background:${color}" title="${escapeHtml(tip)}"></span>`;
+      }).join("");
+
+      const gridlinesHtml = [25, 50, 75].map((pct) => `<span class="review-day-strip-gridline" style="left:${pct}%"></span>`).join("");
+
       reviewRhythmBody.innerHTML = `
+        <div class="review-day-strip-section">
+          <div class="review-day-strip-head">
+            <span>全天专注时间块（08:00 – 24:00）</span>
+            <span>${stats.timelineSessions.length} 段 · 共 ${formatFocusDuration(stats.totalFocusSeconds)}</span>
+          </div>
+          <div class="review-day-strip-track" aria-label="当日专注时间块分布">
+            ${gridlinesHtml}
+            ${blocksHtml}
+          </div>
+          <div class="review-day-strip-axis" aria-hidden="true">
+            <span>08:00</span><span>12:00</span><span>16:00</span><span>20:00</span><span>24:00</span>
+          </div>
+        </div>
         <div class="review-timeline-list">
-          ${stats.timelineSessions.map((session) => `
-            <div class="review-timeline-item">
-              <span class="review-timeline-time">${formatTimeHHMM(session.startedAt)} – ${session.isLive ? "进行中" : formatTimeHHMM(session.endedAt)}</span>
-              <div class="review-timeline-main">
-                <span class="review-timeline-title">${escapeHtml(session.title)}</span>
-                <span class="review-timeline-meta">${escapeHtml(session.module)} · ${session.mode === "pomodoro" ? "番茄钟" : "正计时"}${session.isLive ? " · 实时计时" : ""}</span>
+          ${stats.timelineSessions.map((session) => {
+            const color = getModuleColor(session.module);
+            const modeText = session.mode === "pomodoro" ? "番茄钟" : session.mode === "manual" ? "补录" : "正计时";
+            return `
+              <div class="review-timeline-item">
+                <span class="review-timeline-time">${formatTimeHHMM(session.startedAt)} – ${session.isLive ? "进行中" : formatTimeHHMM(session.endedAt)}</span>
+                <div class="review-timeline-main">
+                  <span class="review-timeline-title"><span class="review-module-dot" style="background:${color};margin-right:6px" aria-hidden="true"></span>${escapeHtml(session.title)}</span>
+                  <span class="review-timeline-meta">${escapeHtml(session.module)} · ${modeText}${session.isLive ? " · 实时计时" : ""}</span>
+                </div>
+                <span class="review-timeline-dur">${formatFocusDuration(session.durationSeconds)}</span>
               </div>
-              <span class="review-timeline-dur">${formatFocusDuration(session.durationSeconds)}</span>
-            </div>
-          `).join("")}
+            `;
+          }).join("")}
         </div>
       `;
     } else if (stats.plannedTodos.length) {
-      const sortedDayTodos = [...stats.plannedTodos].sort((a, b) => {
-        const fA = stats.todoFocusInPeriod.get(a.id) || 0;
-        const fB = stats.todoFocusInPeriod.get(b.id) || 0;
-        if (fA !== fB) return fB - fA;
-        return Number(isTodoFinished(a)) - Number(isTodoFinished(b));
-      });
+      const sortedDayTodos = [...stats.plannedTodos].sort((a, b) => Number(isTodoFinished(a)) - Number(isTodoFinished(b)));
       reviewRhythmBody.innerHTML = `
         <div class="review-day-summary-list">
           ${sortedDayTodos.slice(0, 8).map((todo) => {
             const done = isTodoFinished(todo);
+            const color = getModuleColor(todo.module);
             return `
               <div class="review-day-task-bar-row">
                 <div class="review-day-task-bar-head">
-                  <span class="review-day-task-bar-title${done ? " is-done" : ""}">${escapeHtml(todo.title)}</span>
+                  <span class="review-day-task-bar-title${done ? " is-done" : ""}"><span class="review-module-dot" style="background:${color};margin-right:6px" aria-hidden="true"></span>${escapeHtml(todo.title)}</span>
                   <span class="review-day-task-bar-val">${escapeHtml(todo.module)} · ${escapeHtml(todo.status)}</span>
                 </div>
               </div>
@@ -4599,64 +4847,116 @@ function renderReviewInsights() {
     }
   }
 
-  // 4. Right visual pane: Business module distribution (Calflow bars)
-  if (reviewModuleMetricSwitch) {
-    reviewModuleMetricSwitch.querySelectorAll("[data-review-module-metric]").forEach((btn) => {
-      btn.classList.toggle("is-active", btn.dataset.reviewModuleMetric === reviewModuleMetric);
-    });
-  }
+  // 5. Top Tasks Where Time Went (with quick manual log)
+  if (reviewTopTasksBody && reviewTopTasksTitle && reviewTopTasksSub) {
+    const focusedEntries = [...stats.todoFocusInPeriod.entries()]
+      .map(([id, seconds]) => ({ todo: todos.find((t) => t.id === id), seconds }))
+      .filter((entry) => entry.todo && entry.seconds > 0 && (!reviewSelectedModule || entry.todo.module === reviewSelectedModule))
+      .sort((a, b) => b.seconds - a.seconds);
 
-  const modItems = rankedMods.filter((m) => (effectiveModMetric === "focus" ? m.focusSeconds > 0 || m.totalTasks > 0 : m.totalTasks > 0));
-  if (!modItems.length) {
-    reviewModuleBody.innerHTML = `<div class="review-empty-mini">当前周期暂无业务板块投入记录。</div>`;
-  } else {
-    const totalVal = modItems.reduce((sum, item) => sum + (effectiveModMetric === "focus" ? item.focusSeconds : item.totalTasks), 0);
-    const maxVal = Math.max(1, ...modItems.map((item) => (effectiveModMetric === "focus" ? item.focusSeconds : item.totalTasks)));
-    const rowsHtml = modItems.map((mod) => {
-      const value = effectiveModMetric === "focus" ? mod.focusSeconds : mod.totalTasks;
-      const pctOfTotal = totalVal > 0 ? Math.round((value / totalVal) * 100) : 0;
-      const barWidth = value > 0 ? Math.max(6, Math.round((value / maxVal) * 100)) : 0;
-      const selected = reviewSelectedModule === mod.module;
-      const statText = effectiveModMetric === "focus"
-        ? `${formatFocusDuration(mod.focusSeconds)} · ${pctOfTotal}%`
-        : `${mod.totalTasks} 项 · ${pctOfTotal}%`;
-      return `
-        <button class="review-module-row${selected ? " is-selected" : ""}" type="button" data-review-module-filter="${escapeHtml(mod.module)}" title="点击筛选「${escapeHtml(mod.module)}」任务">
-          <div class="review-module-row-head">
-            <span class="review-module-name">
-              <span>${escapeHtml(mod.module)}</span>
-              <span class="review-module-done">完成 ${mod.doneTasks}/${mod.totalTasks}</span>
-            </span>
-            <span class="review-module-stat">${escapeHtml(statText)}</span>
-          </div>
-          <div class="review-module-track" aria-hidden="true">
-            <div class="review-module-fill" style="width:${barWidth}%"></div>
-          </div>
-        </button>
+    if (focusedEntries.length) {
+      reviewTopTasksTitle.textContent = "最花时间的任务 Top 5";
+      reviewTopTasksSub.textContent = `按本周期专注耗时排序 · 共 ${focusedEntries.length} 项`;
+      const maxSec = focusedEntries[0].seconds;
+      const denomSec = focusedEntries.reduce((sum, e) => sum + e.seconds, 0);
+      reviewTopTasksBody.innerHTML = `
+        <div class="review-top-list">
+          ${focusedEntries.slice(0, 5).map((entry, idx) => {
+            const { todo, seconds } = entry;
+            const color = getModuleColor(todo.module);
+            const barPct = Math.max(6, Math.round((seconds / maxSec) * 100));
+            const sharePct = denomSec > 0 ? Math.round((seconds / denomSec) * 100) : 0;
+            return `
+              <div class="review-top-row">
+                <span class="review-top-rank">${idx + 1}</span>
+                <div class="review-top-main">
+                  <div class="review-top-head">
+                    <span class="review-module-dot" style="background:${color}" aria-hidden="true"></span>
+                    <span class="review-top-title">${escapeHtml(todo.title)}</span>
+                    <span class="review-top-module">${escapeHtml(todo.module)}</span>
+                  </div>
+                  <div class="review-top-bar-track" aria-hidden="true">
+                    <div class="review-top-bar-fill" style="width:${barPct}%;background:${color}"></div>
+                  </div>
+                </div>
+                <div class="review-top-right">
+                  <span class="review-top-metric">${formatFocusDuration(seconds)}<span class="review-top-share">${sharePct}%</span></span>
+                  <button class="small-button" type="button" data-review-open-log="${escapeHtml(todo.id)}" title="补录一段耗时">+ 记耗时</button>
+                  <button class="small-button" type="button" data-review-open="${escapeHtml(todo.id)}">查看</button>
+                </div>
+                ${makeManualLogInlineHtml(todo.id)}
+              </div>
+            `;
+          }).join("")}
+        </div>
       `;
-    }).join("");
-    reviewModuleBody.innerHTML = `
-      <div class="review-module-list">${rowsHtml}</div>
-      <p class="review-module-hint">点击任意板块可联动筛选下方任务明细（再次点击取消）。</p>
-    `;
+    } else {
+      const sampleTasks = stats.plannedTodos
+        .filter((todo) => !reviewSelectedModule || todo.module === reviewSelectedModule)
+        .sort((a, b) => {
+          const pA = priorityOptions.indexOf(a.priority);
+          const pB = priorityOptions.indexOf(b.priority);
+          if (pA !== pB) return (pA < 0 ? 9 : pA) - (pB < 0 ? 9 : pB);
+          return Number(isTodoFinished(a)) - Number(isTodoFinished(b));
+        })
+        .slice(0, 5);
+
+      reviewTopTasksTitle.textContent = "重点任务快速记耗时";
+      reviewTopTasksSub.textContent = "还没记录专注时长？点「▶ 专注」或「+ 记耗时」，上方图表立刻按真实时间呈现";
+      if (!sampleTasks.length) {
+        reviewTopTasksBody.innerHTML = `<div class="review-empty-mini">当前周期暂无任务，新建并开始专注后这里会自动汇总最耗时的任务排行。</div>`;
+      } else {
+        reviewTopTasksBody.innerHTML = `
+          <div class="review-top-list">
+            ${sampleTasks.map((todo, idx) => {
+              const color = getModuleColor(todo.module);
+              return `
+                <div class="review-top-row">
+                  <span class="review-top-rank">${idx + 1}</span>
+                  <div class="review-top-main">
+                    <div class="review-top-head">
+                      <span class="review-module-dot" style="background:${color}" aria-hidden="true"></span>
+                      <span class="review-top-title">${escapeHtml(todo.title)}</span>
+                      <span class="review-top-module">${escapeHtml(todo.module)} · ${escapeHtml(todo.status)}</span>
+                    </div>
+                  </div>
+                  <div class="review-top-right">
+                    ${!isTodoFinished(todo) ? `<button class="small-button focus-action-btn" type="button" data-review-followup-action="focus" data-id="${escapeHtml(todo.id)}">▶ 专注</button>` : ""}
+                    <button class="small-button" type="button" data-review-open-log="${escapeHtml(todo.id)}">+ 记耗时</button>
+                  </div>
+                  ${makeManualLogInlineHtml(todo.id)}
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+      }
+    }
   }
 
-  // 5. Follow-up & Needs-Review Panel
+  // 6. Follow-up & Needs-Review Panel (compact top 5 with toggle)
   if (reviewFollowupCount && reviewFollowupList) {
-    reviewFollowupCount.textContent = `${stats.followupTodos.length} 项`;
-    if (!stats.followupTodos.length) {
+    const filteredFollowups = reviewSelectedModule
+      ? stats.followupTodos.filter((todo) => todo.module === reviewSelectedModule)
+      : stats.followupTodos;
+    reviewFollowupCount.textContent = `${filteredFollowups.length} 项`;
+    if (!filteredFollowups.length) {
       reviewFollowupList.innerHTML = `<div class="review-empty-mini">本周期没有未完成或标为「需复盘」的遗留事项 ✦</div>`;
     } else {
       const todayKey = toDateKey(new Date());
+      const visibleCount = reviewFollowupExpanded ? filteredFollowups.length : 5;
+      const visibleItems = filteredFollowups.slice(0, visibleCount);
+      const hiddenCount = filteredFollowups.length - visibleItems.length;
       reviewFollowupList.innerHTML = `
         <div class="review-followup-list">
-          ${stats.followupTodos.map((todo) => {
+          ${visibleItems.map((todo) => {
             const done = isTodoFinished(todo);
             const focusSec = Math.max(0, Number(todo.focusSeconds) || 0);
+            const color = getModuleColor(todo.module);
             return `
               <div class="review-followup-row" data-followup-id="${escapeHtml(todo.id)}">
                 <div class="review-followup-main">
-                  <p class="review-followup-title">${escapeHtml(todo.title)}</p>
+                  <p class="review-followup-title"><span class="review-module-dot" style="background:${color};margin-right:7px" aria-hidden="true"></span>${escapeHtml(todo.title)}</p>
                   <div class="todo-meta">
                     ${todo.priority === "今天必须" ? `<span class="pill priority">今天必须</span>` : `<span class="meta-text">${escapeHtml(todo.priority)}</span>`}
                     ${todo.needsReview || todo.status === "需复盘" ? `<span class="pill priority">需复盘</span>` : ""}
@@ -4668,15 +4968,24 @@ function renderReviewInsights() {
                 </div>
                 <div class="review-followup-actions">
                   ${!done ? `<button class="small-button focus-action-btn" type="button" data-review-followup-action="focus" data-id="${escapeHtml(todo.id)}">▶ 专注</button>` : ""}
+                  <button class="small-button" type="button" data-review-open-log="${escapeHtml(todo.id)}">+ 记耗时</button>
                   ${!done && todo.date !== todayKey ? `<button class="small-button" type="button" data-review-followup-action="today" data-id="${escapeHtml(todo.id)}">放到今天</button>` : ""}
                   ${!done ? `<button class="small-button" type="button" data-review-followup-action="tomorrow" data-id="${escapeHtml(todo.id)}">顺延明天</button>` : ""}
                   ${!done ? `<button class="small-button" type="button" data-review-followup-action="done" data-id="${escapeHtml(todo.id)}">完成</button>` : ""}
                   <button class="small-button" type="button" data-review-open="${escapeHtml(todo.id)}">查看</button>
                 </div>
+                ${makeManualLogInlineHtml(todo.id)}
               </div>
             `;
           }).join("")}
         </div>
+        ${filteredFollowups.length > 5 ? `
+          <div class="review-followup-more-wrap">
+            <button class="small-button" type="button" data-review-followup-toggle>
+              ${reviewFollowupExpanded ? "收起多余事项 ▴" : `展开其余 ${hiddenCount} 项 ▾`}
+            </button>
+          </div>
+        ` : ""}
       `;
     }
   }
@@ -7055,7 +7364,7 @@ if (reviewViewEl) {
 
     const modFilterBtn = event.target.closest("[data-review-module-filter]");
     if (modFilterBtn) {
-      const modName = modFilterBtn.dataset.reviewModuleFilter;
+      const modName = modFilterBtn.getAttribute("data-review-module-filter");
       reviewSelectedModule = reviewSelectedModule === modName ? null : modName;
       renderReview();
       return;
@@ -7064,6 +7373,50 @@ if (reviewViewEl) {
     if (event.target.closest("#reviewClearModuleBtn")) {
       reviewSelectedModule = null;
       renderReview();
+      return;
+    }
+
+    if (event.target.closest("[data-review-followup-toggle]")) {
+      reviewFollowupExpanded = !reviewFollowupExpanded;
+      renderReviewInsights();
+      return;
+    }
+
+    const openLogBtn = event.target.closest("[data-review-open-log]");
+    if (openLogBtn) {
+      const targetId = openLogBtn.dataset.reviewOpenLog;
+      reviewManualLogTodoId = reviewManualLogTodoId === targetId ? null : targetId;
+      renderReviewInsights();
+      if (reviewManualLogTodoId) {
+        requestAnimationFrame(() => {
+          document.querySelector(`[data-manual-log-input="${CSS.escape(targetId)}"]`)?.focus();
+        });
+      }
+      return;
+    }
+
+    if (event.target.closest("[data-review-log-cancel]")) {
+      reviewManualLogTodoId = null;
+      renderReviewInsights();
+      return;
+    }
+
+    const quickLogBtn = event.target.closest("[data-review-log-mins]");
+    if (quickLogBtn) {
+      addManualFocusTime(quickLogBtn.dataset.id, Number(quickLogBtn.dataset.reviewLogMins));
+      return;
+    }
+
+    const submitLogBtn = event.target.closest("[data-review-log-submit]");
+    if (submitLogBtn) {
+      const targetId = submitLogBtn.dataset.reviewLogSubmit;
+      const input = document.querySelector(`[data-manual-log-input="${CSS.escape(targetId)}"]`);
+      const mins = Number(input?.value || 0);
+      if (!mins || mins < 1) {
+        showToast("请输入至少 1 分钟的耗时。");
+        return;
+      }
+      addManualFocusTime(targetId, mins);
       return;
     }
 
@@ -7104,6 +7457,13 @@ if (reviewViewEl) {
         showToast("已标记完成。");
       }
     }
+  });
+}
+
+const themeToggleForReview = document.querySelector("#themeToggleButton");
+if (themeToggleForReview) {
+  themeToggleForReview.addEventListener("click", () => {
+    requestAnimationFrame(() => renderReviewInsights());
   });
 }
 

@@ -10,7 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400;1,500&family=LXGW+WenKai+TC:wght@400&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
     <noscript><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400;1,500&family=LXGW+WenKai+TC:wght@400&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
     <script>try{if(localStorage.getItem("todo-workbench:theme")==="day")document.documentElement.setAttribute("data-theme","day")}catch(e){}</script>
-    <link rel="stylesheet" href="./styles.css?v=20261210-review1" />
+    <link rel="stylesheet" href="./styles.css?v=20261210-review2" />
   </head>
   <body data-active-tab="today">
     <div class="stardust-atmosphere" aria-hidden="true">
@@ -654,30 +654,41 @@
             <div class="review-insight-banner" id="reviewInsightBanner" aria-live="polite"></div>
 
             <div class="review-visual-grid">
-              <section class="review-visual-pane review-rhythm-pane" aria-label="节奏与专注时间轴">
+              <section class="review-visual-pane review-donut-pane" aria-label="时间去向构成">
                 <div class="review-pane-head">
-                  <h3 id="reviewRhythmTitle">每日完成与专注节奏</h3>
-                  <div class="review-mini-switch" id="reviewChartMetricSwitch" role="group" aria-label="图表维度">
-                    <button class="review-mini-btn is-active" type="button" data-review-chart-metric="auto">智能</button>
-                    <button class="review-mini-btn" type="button" data-review-chart-metric="focus">专注时长</button>
-                    <button class="review-mini-btn" type="button" data-review-chart-metric="tasks">完成数</button>
+                  <div class="review-pane-title-group">
+                    <h3 id="reviewModuleTitle">时间都花在哪里</h3>
+                    <span class="review-pane-badge" id="reviewMetricBasisBadge"></span>
                   </div>
-                </div>
-                <div id="reviewRhythmBody"></div>
-              </section>
-
-              <section class="review-visual-pane review-module-pane" aria-label="业务板块时间分布">
-                <div class="review-pane-head">
-                  <h3>业务板块投入</h3>
-                  <div class="review-mini-switch" id="reviewModuleMetricSwitch" role="group" aria-label="板块统计维度">
+                  <div class="review-mini-switch" id="reviewModuleMetricSwitch" role="group" aria-label="统计维度">
                     <button class="review-mini-btn is-active" type="button" data-review-module-metric="auto">智能</button>
-                    <button class="review-mini-btn" type="button" data-review-module-metric="focus">专注</button>
-                    <button class="review-mini-btn" type="button" data-review-module-metric="tasks">任务数</button>
+                    <button class="review-mini-btn" type="button" data-review-module-metric="focus">专注时长</button>
+                    <button class="review-mini-btn" type="button" data-review-module-metric="tasks">任务构成</button>
                   </div>
                 </div>
                 <div id="reviewModuleBody"></div>
               </section>
+
+              <section class="review-visual-pane review-rhythm-pane" aria-label="每日节奏与时间分布">
+                <div class="review-pane-head">
+                  <h3 id="reviewRhythmTitle">每日时间构成（点击看当日）</h3>
+                  <div class="review-mini-switch" id="reviewChartMetricSwitch" role="group" aria-label="图表维度">
+                    <button class="review-mini-btn is-active" type="button" data-review-chart-metric="auto">智能</button>
+                    <button class="review-mini-btn" type="button" data-review-chart-metric="focus">专注时长</button>
+                    <button class="review-mini-btn" type="button" data-review-chart-metric="tasks">任务数</button>
+                  </div>
+                </div>
+                <div id="reviewRhythmBody"></div>
+              </section>
             </div>
+
+            <section class="review-top-tasks-panel" id="reviewTopTasksPanel" aria-label="耗时与投入排行">
+              <div class="review-pane-head">
+                <h3 id="reviewTopTasksTitle">最花时间的任务 Top 5</h3>
+                <span class="review-pane-sub" id="reviewTopTasksSub"></span>
+              </div>
+              <div id="reviewTopTasksBody"></div>
+            </section>
 
             <section class="review-followup-panel" id="reviewFollowupPanel" aria-label="未完成与需复盘清单">
               <div class="review-pane-head">
@@ -861,8 +872,8 @@
     </aside>
 
     <div class="balloon-flight-layer" id="balloonFlightLayer" aria-hidden="true"></div>
-    <script src="./app.js?v=20261210-review1"></script>
-    <script src="./theme-effects.js?v=20261210-review1"></script>
-    <script src="./custom-controls.js?v=20261210-review1"></script>
+    <script src="./app.js?v=20261210-review2"></script>
+    <script src="./theme-effects.js?v=20261210-review2"></script>
+    <script src="./custom-controls.js?v=20261210-review2"></script>
   </body>
 </html>
