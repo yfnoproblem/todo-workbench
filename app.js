@@ -10,6 +10,8 @@ const APP_STATE_KEY = "todo-workbench-state:v1";
 const MONTHLY_ITEM_STORAGE_KEY = "todo-monthly-items:v1";
 const MONTHLY_CHECK_STORAGE_KEY = "todo-monthly-checks:v1";
 const DELETED_RECORDS_STORAGE_KEY = "todo-deleted-records:v1";
+const FOCUS_TIMER_STORAGE_KEY = "todo-focus-timer:v1";
+const FOCUS_PREF_STORAGE_KEY = "todo-focus-pref:v1";
 const TOMBSTONE_COLLECTIONS = ["todos", "reminders", "issueDrafts", "memoItems", "projects", "projectItems", "monthlyItems"];
 const DAILY_CLOSEOUT_TIME = "18:30";
 const dayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -121,6 +123,17 @@ const monthlyGroups = document.querySelector("#monthlyGroups");
 const monthlyEmpty = document.querySelector("#monthlyEmpty");
 const monthlyMonthLabel = document.querySelector("#monthlyMonthLabel");
 const monthlyProgress = document.querySelector("#monthlyProgress");
+const todayFocusSummary = document.querySelector("#todayFocusSummary");
+const focusDock = document.querySelector("#focusDock");
+const focusDockProgressFill = document.querySelector("#focusDockProgressFill");
+const focusDockTitle = document.querySelector("#focusDockTitle");
+const focusDockModule = document.querySelector("#focusDockModule");
+const focusDockStatus = document.querySelector("#focusDockStatus");
+const focusDockTime = document.querySelector("#focusDockTime");
+const focusPresetRow = document.querySelector("#focusPresetRow");
+const focusCustomMinutes = document.querySelector("#focusCustomMinutes");
+const focusPauseBtn = document.querySelector("#focusPauseBtn");
+const focusCollapseBtn = document.querySelector("#focusCollapseBtn");
 
 const moduleOptions = [
   "活动创建与报名",
@@ -203,6 +216,9 @@ let larkCalendarStatus = "idle";
 let larkCalendarError = "";
 let larkCalendarHint = "";
 let activeAlarm = null;
+let focusTimer = null;
+let focusTickHandle = null;
+let focusPref = { mode: "stopwatch", targetMinutes: 25, collapsed: false };
 
 function switchTab(tabName) {
   document.body.dataset.activeTab = tabName;
@@ -348,7 +364,35 @@ function saveAppState() {
   safeStorageSet(APP_STATE_KEY, JSON.stringify(appState));
 }
 
+function normalizeFocusSessions(sessions) {
+  if (!Array.isArray(sessions)) return [];
+  return sessions
+    .map((entry) => {
+      if (!entry || typeof entry !== "object") return null;
+      const durationSeconds = Math.max(0, Math.round(Number(entry.durationSeconds) || 0));
+      if (!durationSeconds) return null;
+      const startedAt = typeof entry.startedAt === "string" && entry.startedAt ? entry.startedAt : new Date().toISOString();
+      const endedAt = typeof entry.endedAt === "string" && entry.endedAt ? entry.endedAt : startedAt;
+      const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(entry.date || "")
+        ? entry.date
+        : toDateKey(new Date(endedAt));
+      return {
+        id: entry.id || uid(),
+        startedAt,
+        endedAt,
+        date: dateStr,
+        durationSeconds,
+        mode: entry.mode === "pomodoro" ? "pomodoro" : "stopwatch",
+        targetSeconds: Math.max(0, Math.round(Number(entry.targetSeconds) || 0)),
+      };
+    })
+    .filter(Boolean);
+}
+
 function normalizeTodo(todo) {
+  const focusSessions = normalizeFocusSessions(todo.focusSessions);
+  const sessionsTotal = focusSessions.reduce((sum, item) => sum + item.durationSeconds, 0);
+  const rawFocusSeconds = Math.max(0, Math.round(Number(todo.focusSeconds) || 0));
   return {
     owner: "我",
     notes: "",
@@ -361,6 +405,8 @@ function normalizeTodo(todo) {
     reminderDays: -1,
     ...todo,
     screenshots: normalizeScreenshots(todo.screenshots),
+    focusSeconds: Math.max(rawFocusSeconds, sessionsTotal),
+    focusSessions,
   };
 }
 
@@ -3654,7 +3700,8 @@ function makeTodoCard(todo) {
   const item = document.createElement("li");
   const isExpanded = !isDesktopInspectorMode() && todo.id === expandedTodoId;
   const isSelected = todo.id === selectedInspectorTodoId;
-  item.className = `todo-card${todo.status === "已完成" ? " is-done" : ""}${isExpanded ? " is-expanded" : ""}${isSelected ? " is-selected" : ""}`;
+  const isFocusingThis = Boolean(focusTimer && focusTimer.todoId === todo.id);
+  item.className = `todo-card${todo.status === "已完成" ? " is-done" : ""}${isExpanded ? " is-expanded" : ""}${isSelected ? " is-selected" : ""}${isFocusingThis ? " is-focusing" : ""}`;
   item.dataset.id = todo.id;
   if (canReorderTodo(todo)) {
     item.draggable = true;
@@ -3675,6 +3722,7 @@ function makeTodoCard(todo) {
 
   const isUrgent = todo.priority === "今天必须";
   const ownerName = todo.owner || "我";
+  const focusSec = Math.max(0, Number(todo.focusSeconds) || 0);
   const fields = [
     { text: todo.priority, className: isUrgent ? "pill priority" : "meta-text" },
     todo.projectId ? { text: `项目：${getProjectById(todo.projectId)?.name || "未归属项目"}`, className: "pill subtle" } : null,
@@ -3682,12 +3730,24 @@ function makeTodoCard(todo) {
     ownerName !== "我" ? { text: ownerName, className: "pill subtle" } : null,
     { text: todo.module, className: "meta-text" },
     todo.status && todo.status !== "未开始" ? { text: todo.status, className: "meta-text" } : null,
+    isFocusingThis
+      ? {
+          text: `${focusTimer.paused ? "已暂停" : "专注中"} ${formatClockText(getActiveFocusElapsedSeconds())}`,
+          className: `meta-text todo-focus-live-meta${focusTimer.paused ? " is-paused" : ""}`,
+          liveFocusTodoId: todo.id,
+        }
+      : focusSec > 0
+        ? { text: `⏱ ${formatFocusDuration(focusSec)}`, className: "meta-text todo-focus-meta" }
+        : null,
   ].filter(Boolean);
 
   for (const field of fields) {
     const tag = document.createElement("span");
     tag.className = field.className;
     tag.textContent = field.text;
+    if (field.liveFocusTodoId) {
+      tag.dataset.focusLiveTodo = field.liveFocusTodoId;
+    }
     meta.append(tag);
   }
 
@@ -3703,9 +3763,13 @@ function makeTodoCard(todo) {
   const detailLabel = isDesktopInspectorMode()
     ? (isSelected && inspectorEditMode ? "编辑中" : "编辑")
     : (isExpanded ? "收起" : "详情");
+  const focusButtonHtml = todo.date && (!isTodoFinished(todo) || isFocusingThis)
+    ? `<button class="small-button focus-action-btn${isFocusingThis ? " is-active" : ""}" type="button" data-todo-action="focus" title="${isFocusingThis ? "暂停或继续当前专注" : "为此任务开启专注时钟"}">${isFocusingThis ? (focusTimer.paused ? "▶ 继续" : "● 专注中") : "▶ 专注"}</button>`
+    : "";
   actions.innerHTML = todo.date
     ? `
       ${reorderActions}
+      ${focusButtonHtml}
       <button class="small-button" type="button" data-todo-action="detail" title="编辑备注与详情">${detailLabel}</button>
       <button class="small-button" type="button" data-todo-action="done" title="完成">${todo.status === "已完成" ? "撤回" : "完成"}</button>
       <button class="small-button danger" type="button" data-todo-action="delete" title="删除">删除</button>
@@ -3822,8 +3886,13 @@ function addSelectedReminderSchedule(time = timeInput.value) {
 
 function moveTodoFromCloseout(todo, action, customDate = null) {
   if (action === "done") {
+    const nowIso = new Date().toISOString();
+    if (focusTimer && focusTimer.todoId === todo.id) {
+      commitActiveFocusIntoTodo(todo, { silent: true });
+    }
     todo.status = "已完成";
-    todo.updatedAt = new Date().toISOString();
+    todo.completedAt = nowIso;
+    todo.updatedAt = nowIso;
     return "已完成";
   }
   if (action === "memo") {
@@ -3987,6 +4056,8 @@ function renderTodos(options = {}) {
   if (!options.skipInspector) {
     renderTodayInspector();
   }
+  updateTodayFocusSummary();
+  renderFocusDock();
   renderReview();
 }
 
@@ -5825,6 +5896,9 @@ document.addEventListener("click", (event) => {
 
   if (button.dataset.todoAction === "delete") {
     const snapshot = { ...todo };
+    if (focusTimer && focusTimer.todoId === todo.id) {
+      clearFocusTimerState();
+    }
     markDeleted("todos", todo.id);
     todos = todos.filter((item) => item.id !== todo.id);
     if (expandedTodoId === todo.id) expandedTodoId = null;
@@ -5842,6 +5916,21 @@ document.addEventListener("click", (event) => {
         showToast("已恢复 Todo。");
       },
     });
+  }
+
+  if (button.dataset.todoAction === "focus") {
+    if (focusTimer && focusTimer.todoId === todo.id) {
+      if (focusPref.collapsed) {
+        focusPref.collapsed = false;
+        saveFocusPref();
+        renderFocusDock();
+      } else {
+        toggleFocusPause();
+      }
+      return;
+    }
+    startFocusForTodo(todo.id);
+    return;
   }
 
   if (button.dataset.todoAction === "detail") {
@@ -5873,10 +5962,20 @@ document.addEventListener("click", (event) => {
   }
 
   if (button.dataset.todoAction === "done") {
-    todo.status = todo.status === "已完成" ? "未开始" : "已完成";
+    const nowIso = new Date().toISOString();
+    const markingDone = todo.status !== "已完成";
+    if (markingDone && focusTimer && focusTimer.todoId === todo.id) {
+      commitActiveFocusIntoTodo(todo, { silent: true });
+    }
+    todo.status = markingDone ? "已完成" : "未开始";
+    if (markingDone) {
+      todo.completedAt = nowIso;
+    } else {
+      delete todo.completedAt;
+    }
     todo.sortOrder = Date.now();
-    todo.updatedAt = new Date().toISOString();
-    showToast(todo.status === "已完成" ? "已完成。" : "已撤回。");
+    todo.updatedAt = nowIso;
+    showToast(markingDone ? "已完成。" : "已撤回。");
   }
 
   saveTodos();
@@ -6257,6 +6356,16 @@ document.addEventListener("change", (event) => {
     todo.date = field.value;
   } else {
     todo[key] = field.value;
+    if (key === "status") {
+      if (field.value === "已完成") {
+        if (focusTimer && focusTimer.todoId === todo.id) {
+          commitActiveFocusIntoTodo(todo, { silent: true });
+        }
+        todo.completedAt = new Date().toISOString();
+      } else if (todo.completedAt) {
+        delete todo.completedAt;
+      }
+    }
   }
 
   todo.updatedAt = new Date().toISOString();
@@ -6907,7 +7016,526 @@ document.addEventListener("visibilitychange", () => {
 });
 // ---------- 切回窗口刷新 end ----------
 
+// ---------- 专注时钟（Focus Timer）----------
+function loadFocusPref() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FOCUS_PREF_STORAGE_KEY));
+    if (!raw || typeof raw !== "object") return { mode: "stopwatch", targetMinutes: 25, collapsed: false };
+    const mode = raw.mode === "pomodoro" ? "pomodoro" : "stopwatch";
+    const mins = Math.min(180, Math.max(1, Math.round(Number(raw.targetMinutes) || 25)));
+    return { mode, targetMinutes: mins, collapsed: Boolean(raw.collapsed) };
+  } catch {
+    return { mode: "stopwatch", targetMinutes: 25, collapsed: false };
+  }
+}
+
+function saveFocusPref() {
+  safeStorageSet(FOCUS_PREF_STORAGE_KEY, JSON.stringify(focusPref));
+}
+
+function loadFocusTimerState() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FOCUS_TIMER_STORAGE_KEY));
+    if (!raw || typeof raw !== "object" || !raw.todoId) return null;
+    return {
+      todoId: String(raw.todoId),
+      mode: raw.mode === "pomodoro" ? "pomodoro" : "stopwatch",
+      targetSeconds: Math.max(60, Math.round(Number(raw.targetSeconds) || 25 * 60)),
+      startedAt: typeof raw.startedAt === "string" && raw.startedAt ? raw.startedAt : new Date().toISOString(),
+      resumedAt: raw.paused ? null : (Number(raw.resumedAt) || Date.now()),
+      accumulatedMs: Math.max(0, Number(raw.accumulatedMs) || 0),
+      paused: Boolean(raw.paused),
+      notifiedComplete: Boolean(raw.notifiedComplete),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveFocusTimerState() {
+  if (!focusTimer) {
+    try {
+      localStorage.removeItem(FOCUS_TIMER_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  safeStorageSet(FOCUS_TIMER_STORAGE_KEY, JSON.stringify(focusTimer));
+}
+
+function clearFocusTimerState() {
+  focusTimer = null;
+  stopFocusTicker();
+  saveFocusTimerState();
+  renderFocusDock();
+  updateTodayFocusSummary();
+}
+
+function getActiveFocusElapsedMs(nowMs = Date.now()) {
+  if (!focusTimer) return 0;
+  const runningDelta = !focusTimer.paused && focusTimer.resumedAt ? Math.max(0, nowMs - focusTimer.resumedAt) : 0;
+  return Math.max(0, (Number(focusTimer.accumulatedMs) || 0) + runningDelta);
+}
+
+function getActiveFocusElapsedSeconds(nowMs = Date.now()) {
+  return Math.floor(getActiveFocusElapsedMs(nowMs) / 1000);
+}
+
+function formatClockText(totalSeconds) {
+  const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
+  const mm = String(minutes).padStart(2, "0");
+  const ss = String(seconds).padStart(2, "0");
+  if (hours > 0) {
+    return `${String(hours).padStart(2, "0")}:${mm}:${ss}`;
+  }
+  return `${mm}:${ss}`;
+}
+
+function formatFocusDuration(totalSeconds, { zeroText = "0m", compact = false } = {}) {
+  const safe = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  if (safe === 0) return zeroText;
+  if (safe < 60) return `${safe}s`;
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.round((safe % 3600) / 60);
+  if (minutes === 60) {
+    return `${hours + 1}h`;
+  }
+  if (hours > 0) {
+    if (minutes === 0) return `${hours}h`;
+    return compact ? `${hours}h${minutes}m` : `${hours}h ${minutes}m`;
+  }
+  return `${minutes}m`;
+}
+
+function getFocusSecondsForDate(dateKey, { includeActive = false } = {}) {
+  let total = 0;
+  for (const todo of todos) {
+    const sessions = Array.isArray(todo.focusSessions) ? todo.focusSessions : [];
+    if (sessions.length) {
+      for (const session of sessions) {
+        if (session.date === dateKey) {
+          total += Math.max(0, Number(session.durationSeconds) || 0);
+        }
+      }
+    } else if (todo.focusSeconds > 0 && todo.date === dateKey) {
+      total += Math.max(0, Number(todo.focusSeconds) || 0);
+    }
+  }
+  if (includeActive && focusTimer && dateKey === toDateKey(new Date())) {
+    total += getActiveFocusElapsedSeconds();
+  }
+  return total;
+}
+
+function updateTodayFocusSummary() {
+  if (!todayFocusSummary) return;
+  const todayKey = toDateKey(new Date());
+  const seconds = getFocusSecondsForDate(todayKey, { includeActive: true });
+  if (seconds <= 0) {
+    todayFocusSummary.classList.add("is-hidden");
+    todayFocusSummary.textContent = "";
+    return;
+  }
+  todayFocusSummary.classList.remove("is-hidden");
+  todayFocusSummary.textContent = `今日已专注 ${formatFocusDuration(seconds)}`;
+}
+
+function playFocusCompleteChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99];
+    const startAt = ctx.currentTime + 0.03;
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, startAt + idx * 0.16);
+      gain.gain.setValueAtTime(0.0001, startAt + idx * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.09, startAt + idx * 0.16 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + idx * 0.16 + 0.65);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startAt + idx * 0.16);
+      osc.stop(startAt + idx * 0.16 + 0.7);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 1500);
+  } catch {
+    // 浏览器限制自动播放时静默跳过
+  }
+}
+
+function commitActiveFocusIntoTodo(targetTodo, { silent = false } = {}) {
+  if (!focusTimer || !targetTodo || focusTimer.todoId !== targetTodo.id) return 0;
+  const elapsedSeconds = getActiveFocusElapsedSeconds();
+  const mode = focusTimer.mode;
+  const targetSeconds = mode === "pomodoro" ? focusTimer.targetSeconds : 0;
+  const startedAt = focusTimer.startedAt;
+  const endedAt = new Date().toISOString();
+  clearFocusTimerState();
+  if (elapsedSeconds < 1) {
+    return 0;
+  }
+  if (!Array.isArray(targetTodo.focusSessions)) {
+    targetTodo.focusSessions = [];
+  }
+  targetTodo.focusSessions.push({
+    id: uid(),
+    startedAt,
+    endedAt,
+    date: toDateKey(new Date()),
+    durationSeconds: elapsedSeconds,
+    mode,
+    targetSeconds,
+  });
+  const sessionsTotal = targetTodo.focusSessions.reduce((sum, item) => sum + (Number(item.durationSeconds) || 0), 0);
+  targetTodo.focusSeconds = Math.max((Number(targetTodo.focusSeconds) || 0) + elapsedSeconds, sessionsTotal);
+  targetTodo.updatedAt = endedAt;
+  if (!silent) {
+    showToast(`已记录本次专注 ${formatFocusDuration(elapsedSeconds)}。`);
+  }
+  return elapsedSeconds;
+}
+
+function startFocusForTodo(todoId) {
+  const todo = todos.find((item) => item.id === todoId);
+  if (!todo) return;
+
+  let switchedNote = "";
+  if (focusTimer && focusTimer.todoId !== todoId) {
+    const prevTodo = todos.find((item) => item.id === focusTimer.todoId);
+    const prevElapsed = getActiveFocusElapsedSeconds();
+    if (prevTodo && prevElapsed >= 5) {
+      commitActiveFocusIntoTodo(prevTodo, { silent: true });
+      switchedNote = `已自动保存上一项 ${formatFocusDuration(prevElapsed)}，`;
+    } else {
+      clearFocusTimerState();
+    }
+  }
+
+  let todoMutated = Boolean(switchedNote);
+  if (todo.status === "未开始") {
+    todo.status = "进行中";
+    todo.updatedAt = new Date().toISOString();
+    todoMutated = true;
+  }
+
+  focusPref.collapsed = false;
+  saveFocusPref();
+
+  focusTimer = {
+    todoId: todo.id,
+    mode: focusPref.mode === "pomodoro" ? "pomodoro" : "stopwatch",
+    targetSeconds: Math.max(60, (Number(focusPref.targetMinutes) || 25) * 60),
+    startedAt: new Date().toISOString(),
+    resumedAt: Date.now(),
+    accumulatedMs: 0,
+    paused: false,
+    notifiedComplete: false,
+  };
+  saveFocusTimerState();
+  startFocusTicker();
+  if (todoMutated) {
+    saveTodos();
+  }
+  renderTodos();
+  showToast(`${switchedNote}开始专注「${todo.title.slice(0, 18)}${todo.title.length > 18 ? "…" : ""}」`);
+}
+
+function toggleFocusPause() {
+  if (!focusTimer) return;
+  const now = Date.now();
+  if (focusTimer.paused) {
+    focusTimer.paused = false;
+    focusTimer.resumedAt = now;
+    startFocusTicker();
+  } else {
+    focusTimer.accumulatedMs = getActiveFocusElapsedMs(now);
+    focusTimer.resumedAt = null;
+    focusTimer.paused = true;
+    stopFocusTicker();
+  }
+  saveFocusTimerState();
+  renderTodos({ skipInspector: true });
+}
+
+function setFocusMode(mode) {
+  const nextMode = mode === "pomodoro" ? "pomodoro" : "stopwatch";
+  focusPref.mode = nextMode;
+  saveFocusPref();
+  if (!focusTimer) return;
+  focusTimer.mode = nextMode;
+  if (nextMode === "pomodoro") {
+    focusTimer.targetSeconds = Math.max(60, (Number(focusPref.targetMinutes) || 25) * 60);
+    focusTimer.notifiedComplete = getActiveFocusElapsedSeconds() >= focusTimer.targetSeconds;
+  } else {
+    focusTimer.notifiedComplete = false;
+  }
+  saveFocusTimerState();
+  renderFocusDock();
+}
+
+function setFocusTargetMinutes(minutes) {
+  const clamped = Math.min(180, Math.max(1, Math.round(Number(minutes) || 25)));
+  focusPref.targetMinutes = clamped;
+  saveFocusPref();
+  if (focusCustomMinutes) {
+    focusCustomMinutes.value = String(clamped);
+  }
+  if (!focusTimer) return;
+  focusTimer.targetSeconds = clamped * 60;
+  focusTimer.notifiedComplete = getActiveFocusElapsedSeconds() >= focusTimer.targetSeconds;
+  saveFocusTimerState();
+  renderFocusDock();
+}
+
+function finishFocusSession({ completeTodo = false, discard = false } = {}) {
+  if (!focusTimer) return;
+  const todo = todos.find((item) => item.id === focusTimer.todoId);
+  if (discard || !todo) {
+    clearFocusTimerState();
+    renderTodos();
+    showToast("已取消本次专注计时。");
+    return;
+  }
+
+  const savedSeconds = commitActiveFocusIntoTodo(todo, { silent: true });
+  const nowIso = new Date().toISOString();
+  if (completeTodo) {
+    todo.status = "已完成";
+    todo.completedAt = nowIso;
+    todo.sortOrder = Date.now();
+    todo.updatedAt = nowIso;
+    saveTodos();
+    renderTodos();
+    showToast(
+      savedSeconds > 0
+        ? `任务已完成，本次专注 ${formatFocusDuration(savedSeconds)}。`
+        : "任务已标记完成。"
+    );
+    return;
+  }
+
+  if (savedSeconds > 0) {
+    saveTodos();
+    renderTodos();
+    showToast(`专注已结束，已记录 ${formatFocusDuration(savedSeconds)}。`);
+  } else {
+    renderTodos();
+    showToast("本次专注不足 1 秒，未计入耗时。");
+  }
+}
+
+function updateFocusLiveDisplays() {
+  if (!focusTimer || !focusDock) return;
+  const elapsedSeconds = getActiveFocusElapsedSeconds();
+  const isPomodoro = focusTimer.mode === "pomodoro";
+  const targetSeconds = Math.max(60, Number(focusTimer.targetSeconds) || 25 * 60);
+  const remainingSeconds = targetSeconds - elapsedSeconds;
+  const isOvertime = isPomodoro && remainingSeconds <= 0;
+
+  if (isOvertime && !focusTimer.notifiedComplete && !focusTimer.paused) {
+    focusTimer.notifiedComplete = true;
+    saveFocusTimerState();
+    playFocusCompleteChime();
+    const todo = todos.find((item) => item.id === focusTimer.todoId);
+    const label = todo ? todo.title : "当前任务";
+    showToast(`番茄钟完成（${Math.round(targetSeconds / 60)}m）：「${label}」，可继续超额专注或点击完成。`);
+    if ("Notification" in window && Notification.permission === "granted") {
+      try {
+        new Notification("专注时钟到点啦", { body: `${label} 已完成 ${Math.round(targetSeconds / 60)} 分钟专注` });
+      } catch {
+        // ignore notification errors
+      }
+    }
+  }
+
+  focusDock.classList.toggle("is-paused", Boolean(focusTimer.paused));
+  focusDock.classList.toggle("is-overtime", isOvertime);
+
+  if (focusDockTime) {
+    if (isPomodoro) {
+      focusDockTime.textContent = isOvertime
+        ? `+${formatClockText(Math.abs(remainingSeconds))}`
+        : formatClockText(remainingSeconds);
+    } else {
+      focusDockTime.textContent = formatClockText(elapsedSeconds);
+    }
+  }
+
+  if (focusDockStatus) {
+    if (focusTimer.paused) {
+      focusDockStatus.textContent = `已暂停 · 累计 ${formatClockText(elapsedSeconds)}`;
+    } else if (isOvertime) {
+      focusDockStatus.textContent = `已完成 ${Math.round(targetSeconds / 60)}m · 超额专注中`;
+    } else if (isPomodoro) {
+      focusDockStatus.textContent = `番茄钟 ${Math.round(targetSeconds / 60)}m · 倒计时`;
+    } else {
+      focusDockStatus.textContent = "正计时 · 专注中";
+    }
+  }
+
+  if (focusDockProgressFill) {
+    if (isPomodoro) {
+      const pct = Math.min(100, Math.round((elapsedSeconds / targetSeconds) * 100));
+      focusDockProgressFill.style.width = `${pct}%`;
+    } else {
+      const cyclePct = Math.round(((elapsedSeconds % 1800) / 1800) * 100);
+      focusDockProgressFill.style.width = `${Math.max(4, cyclePct)}%`;
+    }
+  }
+
+  const liveBadge = document.querySelector(`[data-focus-live-todo="${CSS.escape(focusTimer.todoId)}"]`);
+  if (liveBadge) {
+    liveBadge.textContent = `${focusTimer.paused ? "已暂停" : "专注中"} ${formatClockText(elapsedSeconds)}`;
+    liveBadge.classList.toggle("is-paused", Boolean(focusTimer.paused));
+  }
+
+  updateTodayFocusSummary();
+}
+
+function renderFocusDock() {
+  if (!focusDock) return;
+  const todo = focusTimer ? todos.find((item) => item.id === focusTimer.todoId) : null;
+  if (!focusTimer || !todo) {
+    focusDock.hidden = true;
+    document.body.classList.remove("has-focus-dock", "is-focus-collapsed");
+    return;
+  }
+
+  focusDock.hidden = false;
+  const collapsed = Boolean(focusPref.collapsed);
+  focusDock.classList.toggle("is-collapsed", collapsed);
+  document.body.classList.add("has-focus-dock");
+  document.body.classList.toggle("is-focus-collapsed", collapsed);
+
+  if (focusDockTitle) {
+    focusDockTitle.textContent = todo.title;
+  }
+  if (focusDockModule) {
+    const prevSec = Math.max(0, Number(todo.focusSeconds) || 0);
+    focusDockModule.textContent = prevSec > 0
+      ? `${todo.module} · 历史 ${formatFocusDuration(prevSec)}`
+      : todo.module;
+  }
+  if (focusPauseBtn) {
+    focusPauseBtn.textContent = focusTimer.paused ? "继续" : "暂停";
+  }
+  if (focusCollapseBtn) {
+    focusCollapseBtn.textContent = collapsed ? "▴" : "▾";
+    focusCollapseBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  }
+
+  const isPomodoro = focusTimer.mode === "pomodoro";
+  focusDock.querySelectorAll("[data-focus-mode]").forEach((btn) => {
+    const active = btn.dataset.focusMode === focusTimer.mode;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+
+  if (focusPresetRow) {
+    focusPresetRow.classList.toggle("is-hidden", !isPomodoro);
+    const currentMins = Math.round((Number(focusTimer.targetSeconds) || 1500) / 60);
+    focusPresetRow.querySelectorAll("[data-focus-minutes]").forEach((btn) => {
+      btn.classList.toggle("is-active", Number(btn.dataset.focusMinutes) === currentMins);
+    });
+    if (focusCustomMinutes && document.activeElement !== focusCustomMinutes) {
+      focusCustomMinutes.value = String(currentMins);
+    }
+  }
+
+  updateFocusLiveDisplays();
+}
+
+function startFocusTicker() {
+  stopFocusTicker();
+  if (!focusTimer || focusTimer.paused) return;
+  focusTickHandle = setInterval(() => {
+    if (!focusTimer || focusTimer.paused) {
+      stopFocusTicker();
+      return;
+    }
+    updateFocusLiveDisplays();
+  }, 1000);
+}
+
+function stopFocusTicker() {
+  if (focusTickHandle) {
+    clearInterval(focusTickHandle);
+    focusTickHandle = null;
+  }
+}
+
+function initFocusTimer() {
+  focusPref = loadFocusPref();
+  focusTimer = loadFocusTimerState();
+  if (focusTimer && !focusTimer.paused) {
+    startFocusTicker();
+  }
+  renderFocusDock();
+  updateTodayFocusSummary();
+}
+
+if (focusDock) {
+  focusDock.addEventListener("click", (event) => {
+    const modeBtn = event.target.closest("[data-focus-mode]");
+    if (modeBtn) {
+      setFocusMode(modeBtn.dataset.focusMode);
+      return;
+    }
+
+    const presetBtn = event.target.closest("[data-focus-minutes]");
+    if (presetBtn) {
+      setFocusTargetMinutes(Number(presetBtn.dataset.focusMinutes));
+      return;
+    }
+
+    const titleBtn = event.target.closest("#focusDockTitle");
+    if (titleBtn && focusTimer) {
+      const targetId = focusTimer.todoId;
+      switchTab("today");
+      selectedInspectorTodoId = targetId;
+      expandedTodoId = targetId;
+      renderTodos();
+      requestAnimationFrame(() => {
+        document.querySelector(`.todo-card[data-id="${CSS.escape(targetId)}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      return;
+    }
+
+    const actionBtn = event.target.closest("[data-focus-action]");
+    if (!actionBtn) return;
+    const action = actionBtn.dataset.focusAction;
+    if (action === "toggle-pause") {
+      toggleFocusPause();
+    } else if (action === "save-stop") {
+      finishFocusSession({ completeTodo: false });
+    } else if (action === "complete") {
+      finishFocusSession({ completeTodo: true });
+    } else if (action === "discard") {
+      finishFocusSession({ discard: true });
+    } else if (action === "toggle-collapse") {
+      focusPref.collapsed = !focusPref.collapsed;
+      saveFocusPref();
+      renderFocusDock();
+    }
+  });
+}
+
+if (focusCustomMinutes) {
+  focusCustomMinutes.addEventListener("change", () => {
+    setFocusTargetMinutes(Number(focusCustomMinutes.value));
+  });
+}
+// ---------- 专注时钟 end ----------
+
 window.addEventListener("pagehide", () => {
+  saveFocusTimerState();
   if (fileSaveTimer) flushFileSave({ useBeacon: true });
 });
 
@@ -6918,6 +7546,7 @@ setSelectedReminderSchedules([{ day: 5, time: "17:00" }]);
 if (migrateInboxTodosToMemos()) {
   persistAll();
 }
+initFocusTimer();
 renderMemoItems();
 renderProjects();
 renderWorkCalendar();

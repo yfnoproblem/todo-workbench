@@ -10,7 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400;1,500&family=LXGW+WenKai+TC:wght@400&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
     <noscript><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400;1,500&family=LXGW+WenKai+TC:wght@400&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
     <script>try{if(localStorage.getItem("todo-workbench:theme")==="day")document.documentElement.setAttribute("data-theme","day")}catch(e){}</script>
-    <link rel="stylesheet" href="./styles.css?v=20261126-pr2" />
+    <link rel="stylesheet" href="./styles.css?v=20261210-focus1" />
   </head>
   <body data-active-tab="today">
     <div class="stardust-atmosphere" aria-hidden="true">
@@ -218,7 +218,10 @@
                 <div class="todo-column">
                   <div class="section-header">
                     <h2>今日与后续日程</h2>
-                    <span id="datedCount">0 项</span>
+                    <div class="dated-header-meta">
+                      <span class="today-focus-summary is-hidden" id="todayFocusSummary" title="今日累计专注时长"></span>
+                      <span id="datedCount">0 项</span>
+                    </div>
                   </div>
                   <div class="empty-state" id="todoDatedEmpty">
                     <div class="empty-companion-row">
@@ -747,9 +750,55 @@
       </section>
     </div>
 
+    <aside class="focus-dock" id="focusDock" role="region" aria-label="专注时钟" hidden>
+      <div class="focus-dock-progress" aria-hidden="true">
+        <div class="focus-dock-progress-fill" id="focusDockProgressFill"></div>
+      </div>
+      <div class="focus-dock-inner">
+        <div class="focus-dock-task">
+          <span class="focus-dock-dot" id="focusDockDot" aria-hidden="true"></span>
+          <div class="focus-dock-task-meta">
+            <button class="focus-dock-title" id="focusDockTitle" type="button" title="点击定位当前专注任务">专注任务</button>
+            <div class="focus-dock-subline">
+              <span class="focus-dock-module" id="focusDockModule"></span>
+              <span class="focus-dock-status" id="focusDockStatus">专注中</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="focus-dock-center">
+          <div class="focus-dock-clock" id="focusDockTime" aria-live="off">00:00</div>
+          <div class="focus-dock-mode-group">
+            <div class="focus-mode-switch" role="group" aria-label="计时模式">
+              <button class="focus-mode-btn is-active" type="button" data-focus-mode="stopwatch" aria-pressed="true">正计时</button>
+              <button class="focus-mode-btn" type="button" data-focus-mode="pomodoro" aria-pressed="false">番茄钟</button>
+            </div>
+            <div class="focus-preset-row is-hidden" id="focusPresetRow" role="group" aria-label="番茄钟时长">
+              <button class="focus-preset-btn" type="button" data-focus-minutes="15">15m</button>
+              <button class="focus-preset-btn is-active" type="button" data-focus-minutes="25">25m</button>
+              <button class="focus-preset-btn" type="button" data-focus-minutes="45">45m</button>
+              <button class="focus-preset-btn" type="button" data-focus-minutes="60">60m</button>
+              <label class="focus-custom-minute">
+                <input id="focusCustomMinutes" type="number" min="1" max="180" step="1" value="25" aria-label="自定义分钟数" />
+                <span>分</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="focus-dock-actions">
+          <button class="small-button" type="button" id="focusPauseBtn" data-focus-action="toggle-pause">暂停</button>
+          <button class="small-button" type="button" id="focusStopBtn" data-focus-action="save-stop" title="记录本次专注时长并结束计时">保存结束</button>
+          <button class="primary-button focus-complete-btn" type="button" id="focusCompleteBtn" data-focus-action="complete" title="保存时长并将该任务标为已完成">完成任务</button>
+          <button class="text-button focus-discard-btn" type="button" id="focusDiscardBtn" data-focus-action="discard" title="不记录本次计时直接关闭">放弃</button>
+          <button class="text-button focus-collapse-btn" type="button" id="focusCollapseBtn" data-focus-action="toggle-collapse" aria-label="收起或展开专注条" title="收起 / 展开">▾</button>
+        </div>
+      </div>
+    </aside>
+
     <div class="balloon-flight-layer" id="balloonFlightLayer" aria-hidden="true"></div>
-    <script src="./app.js?v=20261126-pr2"></script>
-    <script src="./theme-effects.js?v=20261126-pr2"></script>
-    <script src="./custom-controls.js?v=20261126-pr2"></script>
+    <script src="./app.js?v=20261210-focus1"></script>
+    <script src="./theme-effects.js?v=20261210-focus1"></script>
+    <script src="./custom-controls.js?v=20261210-focus1"></script>
   </body>
 </html>
