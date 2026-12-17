@@ -4906,3 +4906,251 @@ body.has-focus-dock.is-focus-collapsed .stardust-signoff {
     min-height: 36px;
   }
 }
+
+/* ==========================================================================
+   Reminder Settings & Compact Reminder Visual Hierarchy
+   ========================================================================== */
+
+#reminderList.reminder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 6px;
+}
+
+.reminder-card.is-settings-card {
+  padding: 16px 20px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--hairline-strong);
+  border-left: 3px solid var(--accent-solid);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color var(--transition), background-color var(--transition);
+}
+
+.reminder-card.is-settings-card:hover {
+  border-color: var(--accent);
+}
+
+.reminder-card.is-settings-card.is-paused {
+  border-left-color: var(--hairline-strong);
+  opacity: 0.72;
+}
+
+.reminder-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.reminder-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.reminder-card.is-settings-card .task-title {
+  margin: 0;
+  font-size: 1.06rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+  word-break: break-word;
+}
+
+.reminder-card.is-settings-card.is-paused .task-title {
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.reminder-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.reminder-status-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.reminder-status-badge.is-enabled {
+  color: var(--success);
+  background: rgba(110, 231, 183, 0.12);
+}
+
+.reminder-status-badge.is-enabled::before {
+  background: var(--success);
+}
+
+[data-theme="day"] .reminder-status-badge.is-enabled {
+  background: rgba(4, 120, 87, 0.09);
+}
+
+.reminder-status-badge.is-paused {
+  color: var(--ink-dim);
+  background: var(--bg-subtle);
+}
+
+.reminder-status-badge.is-paused::before {
+  background: var(--ink-dim);
+}
+
+.reminder-schedule-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.reminder-schedule-left {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.time-chip.reminder-time-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(167, 139, 250, 0.34);
+  background: rgba(167, 139, 250, 0.14);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="day"] .time-chip.reminder-time-badge {
+  border-color: rgba(107, 78, 255, 0.24);
+  background: rgba(107, 78, 255, 0.09);
+}
+
+.time-chip-day {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--accent-strong);
+  opacity: 0.86;
+}
+
+.time-chip-clock {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--accent-strong);
+  letter-spacing: 0.02em;
+}
+
+.reminder-card.is-paused .time-chip.reminder-time-badge {
+  border-color: var(--hairline);
+  background: var(--bg-subtle);
+}
+
+.reminder-card.is-paused .time-chip-day,
+.reminder-card.is-paused .time-chip-clock {
+  color: var(--ink-muted);
+}
+
+.reminder-add-toggle {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+  padding: 4px 8px;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--radius-sm);
+}
+
+.reminder-add-toggle:hover,
+.reminder-add-toggle.is-open {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+}
+
+.reminder-next-meta {
+  font-size: 0.8rem;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.reminder-card.is-settings-card .reminder-schedule-editor {
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.reminder-add-label {
+  font-size: 0.8rem;
+  color: var(--ink-dim);
+  font-weight: 500;
+}
+
+/* Compact today reminders in Today Workbench sidebar */
+.reminder-card.is-compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.reminder-card.is-compact .task-title {
+  margin: 0 0 4px;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.reminder-card.is-compact.is-done .task-title {
+  color: var(--ink-dim);
+  text-decoration: line-through;
+  font-weight: 500;
+}
+
+.reminder-card.is-compact .task-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.reminder-compact-time {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.reminder-compact-state {
+  color: var(--ink-dim);
+}
+
+@media (max-width: 680px) {
+  .reminder-card.is-settings-card {
+    padding: 14px 14px;
+  }
+
+  .reminder-card-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .reminder-card-head .actions {
+    justify-content: flex-end;
+  }
+
+  .reminder-schedule-bar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

@@ -244,6 +244,7 @@ let reviewChartMetric = "auto";
 let reviewModuleMetric = "auto";
 let reviewFollowupExpanded = false;
 let reviewManualLogTodoId = null;
+let expandedReminderScheduleId = null;
 
 function switchTab(tabName) {
   document.body.dataset.activeTab = tabName;
@@ -5184,24 +5185,32 @@ function formatReminderSchedule(reminder) {
     .join("；");
 }
 
-function makeReminderScheduleEditor(reminder) {
-  const editor = document.createElement("div");
-  editor.className = "reminder-schedule-editor";
-
+function makeReminderScheduleChips(reminder) {
   const chips = document.createElement("div");
   chips.className = "reminder-schedule-list";
   for (const schedule of getReminderSchedules(reminder)) {
     const chip = document.createElement("span");
-    chip.className = "time-chip";
+    chip.className = "time-chip reminder-time-badge";
     chip.innerHTML = `
-      <span>${dayNames[schedule.day]} ${schedule.time}</span>
+      <span class="time-chip-day">${dayNames[schedule.day]}</span>
+      <span class="time-chip-clock">${schedule.time}</span>
       <button type="button" data-action="remove-schedule" data-day="${schedule.day}" data-time="${schedule.time}" aria-label="移除 ${dayNames[schedule.day]} ${schedule.time}">×</button>
     `;
     chips.append(chip);
   }
+  return chips;
+}
+
+function makeReminderScheduleEditor(reminder) {
+  const editor = document.createElement("div");
+  editor.className = "reminder-schedule-editor";
 
   const addRow = document.createElement("div");
   addRow.className = "reminder-schedule-add";
+  const label = document.createElement("span");
+  label.className = "reminder-add-label";
+  label.textContent = "新增时间段";
+
   const daySelect = document.createElement("select");
   daySelect.dataset.scheduleDay = "";
   for (const day of [1, 2, 3, 4, 5, 6, 0]) {
@@ -5223,8 +5232,8 @@ function makeReminderScheduleEditor(reminder) {
   add.dataset.action = "add-schedule";
   add.textContent = "加入";
 
-  addRow.append(daySelect, time, add);
-  editor.append(chips, addRow);
+  addRow.append(label, daySelect, time, add);
+  editor.append(addRow);
   return editor;
 }
 
@@ -5286,41 +5295,83 @@ function makeReminderCard(reminder, compact = false, occurrenceTime = null) {
   const displayTime = occurrenceTime || formatReminderTimes(reminder);
   const isCompletedToday = compact && isReminderCompletedToday(reminder, occurrenceTime);
   const item = document.createElement("li");
-  item.className = `reminder-card${reminder.paused ? " is-paused" : ""}${isCompletedToday ? " is-done" : ""}`;
+  item.className = `reminder-card${compact ? " is-compact" : " is-settings-card"}${reminder.paused ? " is-paused" : ""}${isCompletedToday ? " is-done" : ""}`;
   item.dataset.id = reminder.id;
   if (occurrenceTime) item.dataset.time = occurrenceTime;
 
-  const main = document.createElement("div");
-  main.className = "reminder-main";
+  if (compact) {
+    const main = document.createElement("div");
+    main.className = "reminder-main";
+
+    const title = document.createElement("p");
+    title.className = "task-title";
+    title.textContent = reminder.task;
+
+    const meta = document.createElement("div");
+    meta.className = "task-meta";
+    meta.innerHTML = `<span class="reminder-compact-time">今天 ${displayTime}</span><span class="reminder-compact-state">${isCompletedToday ? "今日已完成" : "待完成"}</span>`;
+
+    main.append(title, meta);
+    item.append(main);
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    actions.innerHTML = `<button class="small-button" type="button" data-action="complete-today" title="${isCompletedToday ? "撤回今日完成" : "标记今日完成"}">${isCompletedToday ? "撤回" : "完成"}</button>`;
+    item.append(actions);
+    return item;
+  }
+
+  const isEditorOpen = expandedReminderScheduleId === reminder.id;
+
+  const head = document.createElement("div");
+  head.className = "reminder-card-head";
+
+  const titleWrap = document.createElement("div");
+  titleWrap.className = "reminder-title-group";
 
   const title = document.createElement("p");
   title.className = "task-title";
   title.textContent = reminder.task;
 
-  const meta = document.createElement("div");
-  meta.className = "task-meta";
-  meta.innerHTML = compact
-    ? `<span>今天 ${displayTime}</span><span>${isCompletedToday ? "今日已完成" : "待完成"}</span>`
-    : `
-      <span>${formatReminderSchedule(reminder)}</span>
-      <span>${reminder.paused ? "已暂停" : "已启用"}</span>
-      <span>${formatNext(reminder)}</span>
-    `;
+  const statusBadge = document.createElement("span");
+  statusBadge.className = `reminder-status-badge ${reminder.paused ? "is-paused" : "is-enabled"}`;
+  statusBadge.textContent = reminder.paused ? "已暂停" : "已启用";
 
-  main.append(title, meta);
+  titleWrap.append(title, statusBadge);
 
-  item.append(main);
   const actions = document.createElement("div");
   actions.className = "actions";
-  actions.innerHTML = compact
-    ? `<button class="small-button" type="button" data-action="complete-today" title="${isCompletedToday ? "撤回今日完成" : "标记今日完成"}">${isCompletedToday ? "撤回" : "完成"}</button>`
-    : `
-      <button class="small-button" type="button" data-action="test" title="测试提醒">测试</button>
-      <button class="small-button" type="button" data-action="toggle" title="${reminder.paused ? "启用" : "暂停"}">${reminder.paused ? "启用" : "暂停"}</button>
-      <button class="small-button danger" type="button" data-action="delete" title="删除">删除</button>
-    `;
-  item.append(actions);
-  if (!compact) {
+  actions.innerHTML = `
+    <button class="small-button" type="button" data-action="test" title="测试提醒">测试</button>
+    <button class="small-button" type="button" data-action="toggle" title="${reminder.paused ? "启用" : "暂停"}">${reminder.paused ? "启用" : "暂停"}</button>
+    <button class="small-button danger" type="button" data-action="delete" title="删除">删除</button>
+  `;
+
+  head.append(titleWrap, actions);
+
+  const scheduleBar = document.createElement("div");
+  scheduleBar.className = "reminder-schedule-bar";
+
+  const scheduleLeft = document.createElement("div");
+  scheduleLeft.className = "reminder-schedule-left";
+
+  const chips = makeReminderScheduleChips(reminder);
+  const addToggle = document.createElement("button");
+  addToggle.className = `text-button reminder-add-toggle${isEditorOpen ? " is-open" : ""}`;
+  addToggle.type = "button";
+  addToggle.dataset.action = "toggle-schedule-editor";
+  addToggle.textContent = isEditorOpen ? "收起" : "+ 加时间";
+  chips.append(addToggle);
+  scheduleLeft.append(chips);
+
+  const nextMeta = document.createElement("span");
+  nextMeta.className = "reminder-next-meta";
+  nextMeta.textContent = reminder.paused ? "暂停中" : formatNext(reminder);
+
+  scheduleBar.append(scheduleLeft, nextMeta);
+
+  item.append(head, scheduleBar);
+  if (isEditorOpen) {
     item.append(makeReminderScheduleEditor(reminder));
   }
   return item;
@@ -7515,6 +7566,12 @@ document.addEventListener("click", (event) => {
   if (button.dataset.action === "toggle") {
     reminder.paused = !reminder.paused;
     showToast(reminder.paused ? "提醒已暂停。" : "提醒已启用。");
+  }
+
+  if (button.dataset.action === "toggle-schedule-editor") {
+    expandedReminderScheduleId = expandedReminderScheduleId === reminder.id ? null : reminder.id;
+    render();
+    return;
   }
 
   if (button.dataset.action === "test") {
